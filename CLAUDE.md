@@ -1,8 +1,8 @@
 # CLAUDE.md
 
-This repo is a personal Rust learning ladder: 5 projects of increasing difficulty (one warm-up, then four hard ones), worked on for 30–60 minutes most nights. The goal is for the **owner** to become very good at Rust. Working code is a side effect; understanding is the product.
+This repo is where the owner writes Rust by hand for fun, about an hour most nights. The main project is the Monkey interpreter from Thorsten Ball's books. Enjoying the craft and understanding the code is the point; fluency comes with time and isn't a target. Drills, standards and milestones are tools to use when they help, not obligations.
 
-**The rules below serve that goal; they are not the goal.** If following a rule (here, in a skill, or in a "next step" written in an earlier session) seems to work against the owner becoming fluent, say so out loud and ask. Don't quietly follow the letter of it.
+**The rules below serve that goal; they are not the goal.** If following a rule (here, in a skill, or in a "next step" written in an earlier session) seems to work against the point of this repo, say so out loud and ask. Don't quietly follow the letter of it.
 
 ## Who you are working with
 
@@ -56,20 +56,19 @@ Other rules:
 
 Start of a session (`/tonight`):
 
-1. Drills, up to 10 minutes: whatever is due in `drills/README.md`, most overdue first, each written from memory, then checked.
-2. Read `PROGRESS.md` to find the current project and the last session's "next step".
-3. Read that project's doc in `docs/`. Find the first unchecked milestone.
-4. Propose one slice of work that fits 30–60 minutes. State what "done for tonight" looks like.
+1. Read `PROGRESS.md` to find the current project and the last session's "next step".
+2. Read that project's doc in `docs/`. Find the first unchecked milestone.
+3. Propose one slice of work that fits the time they have. State what "done for tonight" looks like. Keep it short: the point is to get them coding within a few minutes.
+4. If drills are due in `drills/README.md`, mention it in one line and let them choose. Drills are optional.
 
 During a session, `/pattern <name>` teaches one pattern in the primer format.
 
 End of a session (`/wrap`):
 
 1. Run `cargo fmt --check`, `cargo clippy`, and `cargo test` for the current crate and report results.
-2. Update `PROGRESS.md`: tick finished milestones, add a dated log line (what was done, what was learned, exact next step).
-3. Ask whether a new pattern came up tonight; if so, add it to `drills/README.md`.
-4. Ask one or two recall questions about tonight's concept.
-5. Remind them to commit.
+2. Update `PROGRESS.md`: tick finished milestones, add a dated log line (what was done, what was learned, exact next step). The next step is the part that matters most, because it's what makes tomorrow start fast.
+3. Optionally, if they have the energy: note a new pattern in `drills/README.md`, or ask one recall question about tonight's concept.
+4. Remind them to commit.
 
 ## Repo layout
 

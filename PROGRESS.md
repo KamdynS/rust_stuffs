@@ -1,16 +1,16 @@
 # Progress
 
-**Current project:** 01 · Command-Line Rust (book)
-**Next step:** 01 M1, chapter 6 (uniqr). Follow "How to work a chapter" in `docs/01-command-line-rust.md`: the tests are already in `projects/uniqr/tests/`; read up to the solution, write your own, then compare.
+**Current project:** 04 · Monkey interpreter
+**Next step:** 04 M1, the lexer (book ch. 1). Create `projects/monkey`, define the token type, and get the book's first lexer test (`=+(){},;`) passing.
 
-## Ladder
+## Projects
 
 | #  | Project | Status | Started | Finished |
 |----|---------|--------|---------|----------|
-| 01 | Command-Line Rust (book) | not started (replaces grep clone) | 2026-11-26 | |
+| 01 | Command-Line Rust (book) | parked mid-ch. 6 (uniqr) | 2026-11-26 | |
 | 02 | Your own data structures | not started | | |
 | 03 | HTTP server from scratch | not started | | |
-| 04 | Monkey interpreter | not started | | |
+| 04 | Monkey interpreter | in progress | 2026-12-01 | |
 | 05 | Redis clone | not started | | |
 
 Milestone checkboxes live in each project's doc under `docs/`.
@@ -29,6 +29,7 @@ Add a line when a concept clicks. If you cannot explain it to someone else, it d
 
 Newest first. One line per night: date, what was done, what was learned, exact next step.
 
+- **2026-12-01** · Jumped to 04 (Monkey interpreter, Ball's book) as the main long-running project, so each night starts from last night's code instead of a fresh setup. Parked 01 mid-chapter 6 (`projects/uniqr`, committed). Also dropped the interview-prep goal: the repo is now a hand-coding hobby with no target. Rewrote CLAUDE.md's opening to say so, made drills and recall questions optional in `/tonight` and `/wrap`, and turned the README's five-project ladder into one current project plus ideas for later. Next: see top.
 - **2026-11-26** · Replaced project 01 (home-grown grep clone) with *Command-Line Rust* (Youens-Clark, 2024 update, clap v4 derive): chapters 6 (uniqr), 7 (findr), 8 (cutr), 9 (grepr), with 11 (tailr) optional; 1–3 done earlier, outside this repo. Reason: many small tools with ready-made tests give more reps of the same patterns than one grep. Each chapter's crate is pre-made with the book's tests copied in (no solution code); write your own version, then read the author's solution and log the comparison. Retired `projects/rgrep` at M3 part 1 (in git history); dropped 01's drills, since the book repeats its patterns; kept the 01 primer as reference; switched the error standard to `anyhow` in binaries from 01 on. Next: see top.
 - **2026-11-23** · Changed how the ladder teaches: learn → drill → apply. Discovering idioms through compiler errors (11-22) was slow and didn't stick, so patterns are now taught directly, like DSA templates, and toil is kept for design decisions and for applying patterns in the project. Added a "Patterns for this project" primer to every doc (written in full for 01: seven patterns with toy examples; names only for 02–05), a `drills/` library crate with a spaced rebuild schedule in `drills/README.md`, a `/pattern` skill, a drill at the start of `/tonight` and a new-pattern check in `/wrap`; rewrote CLAUDE.md's "Let them toil" section and updated README and `notes/how-to-toil.md` to match. Next: unchanged, see top.
 

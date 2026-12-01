@@ -6,7 +6,7 @@ Patterns you should be able to write cold. Each one is a module in `src/` that y
 
 **Learning it.** Run `/pattern <name>` (or read the pattern in its project doc). Claude names a toy task. Close the doc and write the signature from memory in `src/<name>.rs` with a `todo!()` body, then add `pub mod <name>;` to `src/lib.rs`. Claude checks the signature: if it's off, you're told where and how much it matters, not what to write, and you fix it. Then Claude writes the `#[cfg(test)] mod tests` against your signature, and you write the body. You don't write the tests: the signature and the body are the pattern, and the `assert_eq!`s aren't. Add a row to the table below. If the first attempt needed the doc open, that's fine; the rebuilds are what make it stick.
 
-**Rebuilding it.** Delete everything in the file above `#[cfg(test)]`, signature included. Keep the tests: they now also check that you remembered the same API. Retype the code with no docs and no editor completion beyond what you'd have in an interview. Then:
+**Rebuilding it.** Delete everything in the file above `#[cfg(test)]`, signature included. Keep the tests: they now also check that you remembered the same API. Retype the code with no docs and no editor completion. Then:
 
 ```
 cargo test -p drills <name>
@@ -36,4 +36,4 @@ The larger structure rebuilds in project 02 ("Rebuild drills" in its doc) keep t
 | Pattern | Source doc | First learned | Rebuild dates |
 |---------|------------|---------------|---------------|
 
-Project 01 (*Command-Line Rust*) has no drills: the book repeats its patterns across chapters. Its primer in `docs/01-command-line-rust.md` stays as reference. `src/reading_lines.rs` is kept but off the schedule. Drills start again with project 02.
+Project 01 (*Command-Line Rust*) has no drills: the book repeats its patterns across chapters. Its primer in `docs/01-command-line-rust.md` stays as reference. `src/reading_lines.rs` is kept but off the schedule. Drills are optional: add one when a pattern keeps tripping you up.
