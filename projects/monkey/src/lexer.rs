@@ -1,5 +1,22 @@
 use crate::token::Token;
 
+pub fn is_letter(bytes: u8) -> bool {
+    bytes.is_ascii_alphabetic() || bytes == b'_'
+}
+
+pub fn lookup_identifier(ident: &str) -> Token {
+    match ident {
+        "fn" => Token::Function,
+        "let" => Token::Let,
+        "true" => Token::True,
+        "false" => Token::False,
+        "if" => Token::If,
+        "else" => Token::Else,
+        "return" => Token::Return,
+        _ => Token::Ident(ident.to_string()),
+    }
+}
+
 pub struct Lexer<'a> {
     input: &'a str,
     position: usize,
@@ -14,14 +31,59 @@ impl<'a> Lexer<'a> {
         self.input.as_bytes().get(self.position).copied()
     }
 
+    /// We advance while the predicate is true
+    /// using a predicate allows us to pass nice closures for our stop conditions
+    /// we return the consumed slice
+    fn read_while(&mut self, pred: impl Fn(u8) -> bool) -> &'a str {
+        let start = self.position;
+        // Keep going if we have bytes and they satisfy our closure
+        while matches!(self.peek(), Some(b) if pred(b)) {
+            self.position += 1;
+        }
+        &self.input[start..self.position]
+    }
+
+    fn eat(&mut self, expected: u8) -> bool {
+        if self.peek() == Some(expected) {
+            self.position += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn next_token(&mut self) -> Token {
-        let Some(c) = self.peek() else {
+        // Skip whitespace
+        self.read_while(|b| b.is_ascii_whitespace());
+
+        let Some(b) = self.peek() else {
             return Token::Eof;
         };
 
+        if is_letter(b) {
+            return lookup_identifier(self.read_while(is_letter));
+        }
+
+        if b.is_ascii_digit() {
+            return Token::Int(self.read_while(|b| b.is_ascii_digit()).to_string());
+        }
+
         self.position += 1;
-        match c {
-            b'=' => Token::Assign,
+        match b {
+            b'=' => {
+                if self.eat(b'=') {
+                    Token::Eq
+                } else {
+                    Token::Assign
+                }
+            }
+            b'!' => {
+                if self.eat(b'=') {
+                    Token::NotEq
+                } else {
+                    Token::Bang
+                }
+            }
             b';' => Token::Semicolon,
             b'(' => Token::Lparen,
             b')' => Token::Rparen,
@@ -29,6 +91,11 @@ impl<'a> Lexer<'a> {
             b'+' => Token::Plus,
             b'{' => Token::Lbrace,
             b'}' => Token::Rbrace,
+            b'-' => Token::Minus,
+            b'/' => Token::Slash,
+            b'*' => Token::Asterisk,
+            b'<' => Token::Lt,
+            b'>' => Token::Gt,
             _ => Token::Eof,
         }
     }
