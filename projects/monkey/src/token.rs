@@ -1,13 +1,9 @@
-pub struct Token {
-    token_type: TokenTypes,
-    literal: String,
-}
-
-enum TokenTypes {
-    Illegal,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Token {
+    Illegal(char),
     Eof,
-    Ident,
-    Int,
+    Ident(String),
+    Int(String),
     Assign,
     Plus,
     Comma,
