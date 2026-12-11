@@ -96,7 +96,11 @@ impl<'a> Lexer<'a> {
             b'*' => Token::Asterisk,
             b'<' => Token::Lt,
             b'>' => Token::Gt,
-            _ => Token::Eof,
+            _ => {
+                let c = self.input[self.position - 1..].chars().next().unwrap();
+                self.position += c.len_utf8() - 1;
+                Token::Illegal(c)
+            }
         }
     }
 }
