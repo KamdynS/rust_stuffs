@@ -15,4 +15,8 @@ pub enum Statement {
     Return {
         value: Option<Expression>,
     },
+    Expression {
+        name: String,
+        expression: Option<Expression>,
+    },
 }
