@@ -1,5 +1,8 @@
+use crate::Token;
+
+#[derive(Default)]
 pub struct Program {
-    statements: Vec<Statement>,
+    pub statements: Vec<Statement>,
 }
 pub enum Expression {
     Identifier(String),
@@ -7,6 +10,9 @@ pub enum Expression {
 pub enum Statement {
     Let {
         name: String,
+        value: Option<Expression>,
+    },
+    Return {
         value: Option<Expression>,
     },
 }
