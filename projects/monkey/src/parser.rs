@@ -1,10 +1,27 @@
-use crate::{Lexer, Program, Statement, Token};
+use crate::{Expression, Lexer, PrefixOperator, Program, Statement, Token};
+use std::collections::HashMap;
+use std::mem::{Discriminant, discriminant};
 
+type PrefixParseFn<'a> = fn(&mut Parser<'a>) -> Option<Expression>;
+type InfixParseFn<'a> = fn(&mut Parser<'a>, Expression) -> Option<Expression>;
+
+#[derive(PartialEq, PartialOrd, Debug, Clone, Copy)]
+pub enum Precedence {
+    Lowest,
+    Equals,      // ==
+    LessGreater, // > or <
+    Sum,         // +
+    Product,     // *
+    Prefix,      // -x or !x
+    Call,        // my_function(x)
+}
 pub struct Parser<'a> {
     curr: Token,
     peek: Token,
     lexer: Lexer<'a>,
     errors: Vec<String>,
+    prefix_parse_fns: HashMap<Discriminant<Token>, PrefixParseFn<'a>>,
+    infix_parse_fns: HashMap<Discriminant<Token>, InfixParseFn<'a>>,
 }
 
 impl<'a> Parser<'a> {
@@ -12,11 +29,24 @@ impl<'a> Parser<'a> {
         let mut lexer = Lexer::new(input);
         let curr_temp = lexer.next_token();
         let peek_temp = lexer.next_token();
+        let mut prefix: HashMap<Discriminant<Token>, PrefixParseFn<'a>> = HashMap::new();
+        prefix.insert(
+            discriminant(&Token::Ident("".to_string())),
+            Parser::parse_identifier,
+        );
+        prefix.insert(
+            discriminant(&Token::Int("".to_string())),
+            Parser::parse_integer_literal,
+        );
+        prefix.insert(discriminant(&Token::Bang), Parser::parse_prefix_expression);
+        prefix.insert(discriminant(&Token::Minus), Parser::parse_prefix_expression);
         Self {
             curr: curr_temp,
             peek: peek_temp,
             lexer,
             errors: Vec::new(),
+            prefix_parse_fns: prefix,
+            infix_parse_fns: HashMap::new(),
         }
     }
 
@@ -39,9 +69,9 @@ impl<'a> Parser<'a> {
 
     pub fn parse_statement(&mut self) -> Option<Statement> {
         match self.curr {
-            Token::Return => Some(self.parse_return_statement()?),
-            Token::Let => Some(self.parse_let_statement()?),
-            _ => None,
+            Token::Return => self.parse_return_statement(),
+            Token::Let => self.parse_let_statement(),
+            _ => self.parse_expression_statement(),
         }
     }
 
@@ -80,6 +110,70 @@ impl<'a> Parser<'a> {
         Some(statement)
     }
 
+    pub fn parse_expression_statement(&mut self) -> Option<Statement> {
+        let statement_expression = self.parse_expression(Precedence::Lowest)?;
+
+        let statement = Statement::Expression {
+            expression: Some(statement_expression),
+        };
+
+        if self.peek_token_is(Token::Semicolon) {
+            self.next_token();
+        }
+
+        Some(statement)
+    }
+
+    pub fn parse_expression(&mut self, _prec: Precedence) -> Option<Expression> {
+        let prefix = match self.prefix_parse_fns.get(&discriminant(&self.curr)) {
+            Some(&val) => val,
+            None => {
+                self.no_prefix_parse_fn_error(self.curr.to_string());
+                return None;
+            }
+        };
+        prefix(self)
+    }
+
+    pub fn parse_prefix_expression(&mut self) -> Option<Expression> {
+        let operator = PrefixOperator::try_from(&self.curr);
+        self.next_token();
+        let right = self.parse_expression(Precedence::Prefix)?;
+        Some(Expression::Prefix {
+            operator: operator.ok()?,
+
+            right: Box::new(right),
+        })
+    }
+
+    pub fn parse_identifier(&mut self) -> Option<Expression> {
+        let Token::Ident(text) = &self.curr else {
+            return None;
+        };
+
+        Some(Expression::Identifier(text.to_string()))
+    }
+
+    pub fn parse_integer_literal(&mut self) -> Option<Expression> {
+        let Token::Int(num) = &self.curr else {
+            return None;
+        };
+
+        match num.parse::<i64>() {
+            Ok(parsed_num) => Some(Expression::IntegerLiteral(parsed_num)),
+            Err(_e) => {
+                let error = format!("could not parse {num} as integer");
+                self.errors.push(error);
+                None
+            }
+        }
+    }
+
+    pub fn no_prefix_parse_fn_error(&mut self, token: String) {
+        let msg = format!("no prefix parse function for {token:?} found");
+        self.errors.push(msg);
+    }
+
     fn curr_token_is(&self, t: Token) -> bool {
         self.curr == t
     }
@@ -115,14 +209,11 @@ impl<'a> Parser<'a> {
     }
 }
 
-// Tests for section 2.4 (let statements). Paste at the bottom of parser.rs.
-// Assumes: Parser::new(Lexer) -> Parser, and parser.parse_program() -> Program.
-// Because this module lives inside parser.rs, it can read the private
-// `statements` and `errors` fields directly.
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---------- helpers ----------
 
     fn parse(input: &str) -> (Program, Vec<String>) {
         let mut parser = Parser::new(input);
@@ -139,22 +230,63 @@ mod tests {
         );
     }
 
+    // Counts only errors from peek_errors ("expected next token ..."),
+    // ignoring extra errors from leftover pieces of broken statements.
+    fn count_peek_errors(errors: &[String]) -> usize {
+        errors
+            .iter()
+            .filter(|e| e.starts_with("expected next token"))
+            .count()
+    }
+
     fn assert_let(stmt: &Statement, expected_name: &str) {
         match stmt {
             Statement::Let { name, value } => {
                 assert_eq!(name, expected_name, "wrong let name");
-                // 2.4 skips expressions. Delete this once values are parsed.
+                // Values are still skipped. Delete this once they're parsed.
                 assert!(
                     value.is_none(),
-                    "let {expected_name}: value should be empty in 2.4"
+                    "let {expected_name}: value should be empty for now"
                 );
             }
-            #[allow(unreachable_patterns)]
             _ => panic!("expected a let statement for {expected_name}"),
         }
     }
 
-    // Port of TestLetStatements from section 2.4.
+    fn assert_return(stmt: &Statement) {
+        match stmt {
+            Statement::Return { value } => {
+                // Values are still skipped. Delete this once they're parsed.
+                assert!(value.is_none(), "return value should be empty for now");
+            }
+            _ => panic!("expected a return statement"),
+        }
+    }
+
+    fn expr_statement(expression: Expression) -> Statement {
+        Statement::Expression {
+            expression: Some(expression),
+        }
+    }
+
+    fn ident(name: &str) -> Expression {
+        Expression::Identifier(name.to_string())
+    }
+
+    fn int(value: i64) -> Expression {
+        Expression::IntegerLiteral(value)
+    }
+
+    fn prefix(operator: PrefixOperator, right: Expression) -> Expression {
+        Expression::Prefix {
+            operator,
+            right: Box::new(right),
+        }
+    }
+
+    // ---------- 2.4: let statements ----------
+
+    // Port of TestLetStatements.
     #[test]
     fn let_statements() {
         let input = "
@@ -171,7 +303,9 @@ let foobar = 838383;
         }
     }
 
-    // The broken-input version from section 2.4: one error per bad statement.
+    // The broken-input version from 2.4. Counts only the let errors:
+    // leftover pieces of a broken let may produce extra errors or
+    // statements of their own (e.g. the `=` in `let = 10;`).
     #[test]
     fn let_statement_errors() {
         let input = "
@@ -179,17 +313,12 @@ let x 5;
 let = 10;
 let 838383;
 ";
-        let (program, errors) = parse(input);
+        let (_program, errors) = parse(input);
         assert_eq!(
-            errors.len(),
+            count_peek_errors(&errors),
             3,
-            "wrong number of errors:\n{}",
+            "wrong number of let errors:\n{}",
             errors.join("\n")
-        );
-        assert_eq!(
-            program.statements.len(),
-            0,
-            "broken lets should not be kept"
         );
     }
 
@@ -198,17 +327,13 @@ let 838383;
     fn recovers_after_error() {
         let (program, errors) = parse("let = 5; let y = 10;");
         assert_eq!(
-            errors.len(),
+            count_peek_errors(&errors),
             1,
-            "wrong number of errors:\n{}",
+            "wrong number of let errors:\n{}",
             errors.join("\n")
         );
-        assert_eq!(
-            program.statements.len(),
-            1,
-            "the valid let after the error was lost"
-        );
-        assert_let(&program.statements[0], "y");
+        let last = program.statements.last().expect("no statements at all");
+        assert_let(last, "y");
     }
 
     // Not in the book: the loop must stop cleanly at EOF.
@@ -219,22 +344,9 @@ let 838383;
         assert_eq!(program.statements.len(), 0);
     }
 
-    // Tests for section 2.5 (return statements).
-    // Paste these INSIDE the existing `mod tests { ... }` in parser.rs,
-    // below the let-statement tests (they reuse `parse` and `assert_no_errors`).
-    // Assumes the new variant is: Statement::Return { value: Option<Expression> }
+    // ---------- 2.5: return statements ----------
 
-    fn assert_return(stmt: &Statement) {
-        match stmt {
-            Statement::Return { value } => {
-                // 2.5 still skips expressions. Delete this once values are parsed.
-                assert!(value.is_none(), "return value should be empty in 2.5");
-            }
-            _ => panic!("expected a return statement"),
-        }
-    }
-
-    // Port of TestReturnStatements from section 2.5.
+    // Port of TestReturnStatements.
     #[test]
     fn return_statements() {
         let input = "
@@ -251,8 +363,7 @@ return 993322;
         }
     }
 
-    // Not in the book: parse_statement sends each statement to the right
-    // function, and the order is kept.
+    // Not in the book: statements go to the right function, order is kept.
     #[test]
     fn mixed_let_and_return() {
         let input = "
@@ -267,5 +378,157 @@ let y = 10;
         assert_let(&program.statements[0], "x");
         assert_return(&program.statements[1]);
         assert_let(&program.statements[2], "y");
+    }
+
+    // ---------- 2.6: identifiers ----------
+
+    // Port of TestIdentifierExpression.
+    #[test]
+    fn identifier_expression() {
+        let (program, errors) = parse("foobar;");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(program.statements[0], expr_statement(ident("foobar")));
+    }
+
+    // Not in the book: the semicolon after an expression statement is optional.
+    #[test]
+    fn identifier_without_semicolon() {
+        let (program, errors) = parse("foobar");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(program.statements[0], expr_statement(ident("foobar")));
+    }
+
+    // Not in the book: expression statements mix with lets, order is kept.
+    #[test]
+    fn identifiers_mixed_with_let() {
+        let input = "
+let x = 5;
+x;
+y
+";
+        let (program, errors) = parse(input);
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 3, "wrong number of statements");
+
+        assert_let(&program.statements[0], "x");
+        assert_eq!(program.statements[1], expr_statement(ident("x")));
+        assert_eq!(program.statements[2], expr_statement(ident("y")));
+    }
+
+    // ---------- 2.6: integer literals ----------
+
+    // Port of TestIntegerLiteralExpression.
+    #[test]
+    fn integer_literal_expression() {
+        let (program, errors) = parse("5;");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(program.statements[0], expr_statement(int(5)));
+    }
+
+    // Not in the book: the largest i64 still fits.
+    #[test]
+    fn integer_literal_max() {
+        let (program, errors) = parse("9223372036854775807;");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(program.statements[0], expr_statement(int(i64::MAX)));
+    }
+
+    // Not in the book: a literal too big for i64 records one error.
+    // No semicolon on purpose: a stray `;` would add a no-prefix error.
+    #[test]
+    fn integer_literal_overflow() {
+        let (program, errors) = parse("99999999999999999999");
+        assert_eq!(
+            errors.len(),
+            1,
+            "wrong number of errors:\n{}",
+            errors.join("\n")
+        );
+        assert_eq!(
+            program.statements.len(),
+            0,
+            "a failed literal should not become a statement"
+        );
+    }
+
+    // ---------- 2.6: prefix operators ----------
+
+    // Port of TestParsingPrefixExpressions.
+    #[test]
+    fn prefix_expressions() {
+        let cases = [
+            ("!5;", prefix(PrefixOperator::Bang, int(5))),
+            ("-15;", prefix(PrefixOperator::Minus, int(15))),
+        ];
+        for (input, expected) in cases {
+            let (program, errors) = parse(input);
+            assert_no_errors(&errors);
+            assert_eq!(
+                program.statements.len(),
+                1,
+                "{input}: wrong number of statements"
+            );
+            assert_eq!(program.statements[0], expr_statement(expected), "{input}");
+        }
+    }
+
+    // Not in the book: the operand can be any expression, not just an integer.
+    #[test]
+    fn prefix_on_identifier() {
+        let (program, errors) = parse("-foobar;");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(
+            program.statements[0],
+            expr_statement(prefix(PrefixOperator::Minus, ident("foobar")))
+        );
+    }
+
+    // Not in the book: prefix operators nest. `!-5` is bang applied to (minus 5).
+    #[test]
+    fn nested_prefix() {
+        let (program, errors) = parse("!-5;");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(
+            program.statements[0],
+            expr_statement(prefix(
+                PrefixOperator::Bang,
+                prefix(PrefixOperator::Minus, int(5))
+            ))
+        );
+    }
+
+    // Not in the book: a token with no prefix parse function records an error.
+    #[test]
+    fn no_prefix_parse_fn_error() {
+        let (_program, errors) = parse("+5");
+        assert_eq!(
+            errors.len(),
+            1,
+            "wrong number of errors:\n{}",
+            errors.join("\n")
+        );
+    }
+
+    // Not in the book: a prefix operator with nothing after it fails cleanly.
+    #[test]
+    fn prefix_missing_operand() {
+        let (program, errors) = parse("-;");
+        assert_eq!(
+            errors.len(),
+            1,
+            "wrong number of errors:\n{}",
+            errors.join("\n")
+        );
+        assert_eq!(
+            program.statements.len(),
+            0,
+            "a failed prefix should not become a statement"
+        );
     }
 }
