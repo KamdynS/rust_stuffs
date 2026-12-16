@@ -1,20 +1,10 @@
-use crate::{Expression, Lexer, PrefixOperator, Program, Statement, Token};
+use crate::{Expression, InfixOperator, Lexer, PrefixOperator, Program, Statement, Token};
 use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
 
 type PrefixParseFn<'a> = fn(&mut Parser<'a>) -> Option<Expression>;
 type InfixParseFn<'a> = fn(&mut Parser<'a>, Expression) -> Option<Expression>;
 
-#[derive(PartialEq, PartialOrd, Debug, Clone, Copy)]
-pub enum Precedence {
-    Lowest,
-    Equals,      // ==
-    LessGreater, // > or <
-    Sum,         // +
-    Product,     // *
-    Prefix,      // -x or !x
-    Call,        // my_function(x)
-}
 pub struct Parser<'a> {
     curr: Token,
     peek: Token,
@@ -40,13 +30,25 @@ impl<'a> Parser<'a> {
         );
         prefix.insert(discriminant(&Token::Bang), Parser::parse_prefix_expression);
         prefix.insert(discriminant(&Token::Minus), Parser::parse_prefix_expression);
+        let mut infix: HashMap<Discriminant<Token>, InfixParseFn<'a>> = HashMap::new();
+        infix.insert(discriminant(&Token::Plus), Parser::parse_infix_expression);
+        infix.insert(discriminant(&Token::Minus), Parser::parse_infix_expression);
+        infix.insert(discriminant(&Token::Slash), Parser::parse_infix_expression);
+        infix.insert(
+            discriminant(&Token::Asterisk),
+            Parser::parse_infix_expression,
+        );
+        infix.insert(discriminant(&Token::Eq), Parser::parse_infix_expression);
+        infix.insert(discriminant(&Token::NotEq), Parser::parse_infix_expression);
+        infix.insert(discriminant(&Token::Lt), Parser::parse_infix_expression);
+        infix.insert(discriminant(&Token::Gt), Parser::parse_infix_expression);
         Self {
             curr: curr_temp,
             peek: peek_temp,
             lexer,
             errors: Vec::new(),
             prefix_parse_fns: prefix,
-            infix_parse_fns: HashMap::new(),
+            infix_parse_fns: infix,
         }
     }
 
@@ -124,7 +126,7 @@ impl<'a> Parser<'a> {
         Some(statement)
     }
 
-    pub fn parse_expression(&mut self, _prec: Precedence) -> Option<Expression> {
+    pub fn parse_expression(&mut self, prec: Precedence) -> Option<Expression> {
         let prefix = match self.prefix_parse_fns.get(&discriminant(&self.curr)) {
             Some(&val) => val,
             None => {
@@ -132,7 +134,18 @@ impl<'a> Parser<'a> {
                 return None;
             }
         };
-        prefix(self)
+        let mut left_exp = prefix(self)?;
+        while !self.peek_token_is(Token::Semicolon) && (prec < check_precedence(&self.peek)) {
+            let infix = match self.infix_parse_fns.get(&discriminant(&self.peek)) {
+                Some(&val) => val,
+                None => break,
+            };
+
+            self.next_token();
+            left_exp = infix(self, left_exp)?;
+        }
+
+        Some(left_exp)
     }
 
     pub fn parse_prefix_expression(&mut self) -> Option<Expression> {
@@ -167,6 +180,19 @@ impl<'a> Parser<'a> {
                 None
             }
         }
+    }
+
+    pub fn parse_infix_expression(&mut self, left: Expression) -> Option<Expression> {
+        let operator = InfixOperator::try_from(&self.curr).ok()?;
+        let precedence = check_precedence(&self.curr);
+        self.next_token();
+        let right = self.parse_expression(precedence)?;
+        let result = Expression::Infix {
+            left: Box::new(left),
+            operator,
+            right: Box::new(right),
+        };
+        Some(result)
     }
 
     pub fn no_prefix_parse_fn_error(&mut self, token: String) {
@@ -206,6 +232,27 @@ impl<'a> Parser<'a> {
         let peek = self.peek.clone();
         let message = format!("expected next token to be {t:?}, got {peek:?} instead");
         self.errors.push(message);
+    }
+}
+
+#[derive(PartialEq, PartialOrd, Debug, Clone, Copy)]
+pub enum Precedence {
+    Lowest,
+    Equals,      // ==
+    LessGreater, // > or <
+    Sum,         // +
+    Product,     // *
+    Prefix,      // -x or !x
+    Call,        // my_function(x)
+}
+
+pub fn check_precedence(t: &Token) -> Precedence {
+    match t {
+        Token::Eq | Token::NotEq => Precedence::Equals,
+        Token::Lt | Token::Gt => Precedence::LessGreater,
+        Token::Plus | Token::Minus => Precedence::Sum,
+        Token::Slash | Token::Asterisk => Precedence::Product,
+        _ => Precedence::Lowest,
     }
 }
 
@@ -279,6 +326,14 @@ mod tests {
 
     fn prefix(operator: PrefixOperator, right: Expression) -> Expression {
         Expression::Prefix {
+            operator,
+            right: Box::new(right),
+        }
+    }
+
+    fn infix(left: Expression, operator: InfixOperator, right: Expression) -> Expression {
+        Expression::Infix {
+            left: Box::new(left),
             operator,
             right: Box::new(right),
         }
@@ -530,5 +585,82 @@ y
             0,
             "a failed prefix should not become a statement"
         );
+    }
+
+    // ---------- 2.8: infix operators ----------
+
+    // Port of TestParsingInfixExpressions.
+    #[test]
+    fn infix_expressions() {
+        let cases = [
+            ("5 + 5;", InfixOperator::Plus),
+            ("5 - 5;", InfixOperator::Minus),
+            ("5 * 5;", InfixOperator::Asterisk),
+            ("5 / 5;", InfixOperator::Slash),
+            ("5 > 5;", InfixOperator::Gt),
+            ("5 < 5;", InfixOperator::Lt),
+            ("5 == 5;", InfixOperator::Eq),
+            ("5 != 5;", InfixOperator::NotEq),
+        ];
+        for (input, operator) in cases {
+            let (program, errors) = parse(input);
+            assert_no_errors(&errors);
+            assert_eq!(
+                program.statements.len(),
+                1,
+                "{input}: wrong number of statements"
+            );
+            assert_eq!(
+                program.statements[0],
+                expr_statement(infix(int(5), operator, int(5))),
+                "{input}"
+            );
+        }
+    }
+
+    // Not in the book: an infix operator with nothing after it fails cleanly
+    // and doesn't keep a half-built expression.
+    #[test]
+    fn infix_missing_right_operand() {
+        let (program, errors) = parse("5 +");
+        assert_eq!(
+            errors.len(),
+            1,
+            "wrong number of errors:\n{}",
+            errors.join("\n")
+        );
+        assert_eq!(
+            program.statements.len(),
+            0,
+            "a failed infix should not become a statement"
+        );
+    }
+
+    // Port of TestOperatorPrecedenceParsing. Compares the program's Display
+    // output, so this also tests the AST's Display impls.
+    #[test]
+    fn operator_precedence() {
+        let cases = [
+            ("-a * b", "((-a) * b)"),
+            ("!-a", "(!(-a))"),
+            ("a + b + c", "((a + b) + c)"),
+            ("a + b - c", "((a + b) - c)"),
+            ("a * b * c", "((a * b) * c)"),
+            ("a * b / c", "((a * b) / c)"),
+            ("a + b / c", "(a + (b / c))"),
+            ("a + b * c + d / e - f", "(((a + (b * c)) + (d / e)) - f)"),
+            ("3 + 4; -5 * 5", "(3 + 4)((-5) * 5)"),
+            ("5 > 4 == 3 < 4", "((5 > 4) == (3 < 4))"),
+            ("5 < 4 != 3 > 4", "((5 < 4) != (3 > 4))"),
+            (
+                "3 + 4 * 5 == 3 * 1 + 4 * 5",
+                "((3 + (4 * 5)) == ((3 * 1) + (4 * 5)))",
+            ),
+        ];
+        for (input, expected) in cases {
+            let (program, errors) = parse(input);
+            assert_no_errors(&errors);
+            assert_eq!(program.to_string(), expected, "input: {input}");
+        }
     }
 }

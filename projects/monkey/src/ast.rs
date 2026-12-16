@@ -1,4 +1,5 @@
 use crate::Token;
+use std::fmt;
 
 #[derive(Default)]
 pub struct Program {
@@ -34,7 +35,7 @@ pub enum Statement {
     },
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum PrefixOperator {
     Bang,
     Minus,
@@ -52,7 +53,7 @@ impl TryFrom<&Token> for PrefixOperator {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum InfixOperator {
     Plus,
     Minus,
@@ -79,5 +80,86 @@ impl TryFrom<&Token> for InfixOperator {
             Token::NotEq => Ok(InfixOperator::NotEq),
             _ => Err(format!("{value:?} is not an infix operator")),
         }
+    }
+}
+
+impl fmt::Display for Program {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for stmt in &self.statements {
+            write!(f, "{stmt}")?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Statement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Statement::Let { name, value } => {
+                write!(f, "let {name} = ")?;
+                if let Some(expr) = value {
+                    write!(f, "{expr}")?;
+                }
+                write!(f, ";")
+            }
+            Statement::Return { value } => {
+                write!(f, "return")?;
+                if let Some(expr) = value {
+                    write!(f, " {expr}")?;
+                }
+                write!(f, ";")
+            }
+            Statement::Expression { expression } => {
+                if let Some(expr) = expression {
+                    write!(f, "{expr}")?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl fmt::Display for Expression {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Expression::Identifier(ident) => write!(f, "{ident}"),
+            Expression::IntegerLiteral(val) => write!(f, "{val}"),
+            Expression::Prefix { operator, right } => {
+                write!(f, "({operator}{right})")
+            }
+            Expression::Infix {
+                left,
+                operator,
+                right,
+            } => {
+                write!(f, "({left} {operator} {right})")
+            }
+        }
+    }
+}
+
+impl fmt::Display for PrefixOperator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let op = match self {
+            PrefixOperator::Bang => "!",
+            PrefixOperator::Minus => "-",
+        };
+        write!(f, "{op}")
+    }
+}
+
+impl fmt::Display for InfixOperator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let op = match self {
+            InfixOperator::Plus => "+",
+            InfixOperator::Minus => "-",
+            InfixOperator::Asterisk => "*",
+            InfixOperator::Slash => "/",
+            InfixOperator::Lt => "<",
+            InfixOperator::Gt => ">",
+            InfixOperator::Eq => "==",
+            InfixOperator::NotEq => "!=",
+        };
+        write!(f, "{op}")
     }
 }
