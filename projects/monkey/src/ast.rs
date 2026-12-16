@@ -19,6 +19,12 @@ pub enum Expression {
         operator: InfixOperator,
         right: Box<Expression>,
     },
+    Boolean(bool),
+    If {
+        condition: Box<Expression>,
+        consequence: Statement::Block,
+        alternative: Statement::Block,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -32,6 +38,9 @@ pub enum Statement {
     },
     Expression {
         expression: Option<Expression>,
+    },
+    Block {
+        statements: Vec<Statement>,
     },
 }
 
@@ -134,6 +143,7 @@ impl fmt::Display for Expression {
             } => {
                 write!(f, "({left} {operator} {right})")
             }
+            Expression::Boolean(val) => write!(f, "{val}"),
         }
     }
 }

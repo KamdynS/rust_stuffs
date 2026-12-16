@@ -30,6 +30,12 @@ impl<'a> Parser<'a> {
         );
         prefix.insert(discriminant(&Token::Bang), Parser::parse_prefix_expression);
         prefix.insert(discriminant(&Token::Minus), Parser::parse_prefix_expression);
+        prefix.insert(discriminant(&Token::True), Parser::parse_boolean);
+        prefix.insert(discriminant(&Token::False), Parser::parse_boolean);
+        prefix.insert(
+            discriminant(&Token::Lparen),
+            Parser::parse_grouped_expression,
+        );
         let mut infix: HashMap<Discriminant<Token>, InfixParseFn<'a>> = HashMap::new();
         infix.insert(discriminant(&Token::Plus), Parser::parse_infix_expression);
         infix.insert(discriminant(&Token::Minus), Parser::parse_infix_expression);
@@ -193,6 +199,23 @@ impl<'a> Parser<'a> {
             right: Box::new(right),
         };
         Some(result)
+    }
+
+    pub fn parse_boolean(&mut self) -> Option<Expression> {
+        let bool = self.curr_token_is(Token::True);
+        Some(Expression::Boolean(bool))
+    }
+
+    pub fn parse_grouped_expression(&mut self) -> Option<Expression> {
+        self.next_token();
+
+        let exp = self.parse_expression(Precedence::Lowest)?;
+
+        if !self.expect_peek(Token::Rparen) {
+            return None;
+        }
+
+        Some(exp)
     }
 
     pub fn no_prefix_parse_fn_error(&mut self, token: String) {
