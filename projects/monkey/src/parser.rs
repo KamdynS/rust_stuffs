@@ -53,6 +53,7 @@ impl<'a> Parser<'a> {
         infix.insert(discriminant(&Token::NotEq), Parser::parse_infix_expression);
         infix.insert(discriminant(&Token::Lt), Parser::parse_infix_expression);
         infix.insert(discriminant(&Token::Gt), Parser::parse_infix_expression);
+        infix.insert(discriminant(&Token::Lparen), Parser::parse_call_expression);
         Self {
             curr: curr_temp,
             peek: peek_temp,
@@ -91,11 +92,13 @@ impl<'a> Parser<'a> {
     pub fn parse_return_statement(&mut self) -> Option<Statement> {
         self.next_token();
 
+        let value = self.parse_expression(Precedence::Lowest);
+
         while !self.curr_token_is(Token::Semicolon) {
             self.next_token();
         }
 
-        let statement = Statement::Return { value: None };
+        let statement = Statement::Return { value };
 
         Some(statement)
     }
@@ -114,11 +117,15 @@ impl<'a> Parser<'a> {
             return None;
         }
 
+        self.next_token();
+
+        let value = self.parse_expression(Precedence::Lowest);
+
         while !self.curr_token_is(Token::Semicolon) {
             self.next_token();
         }
 
-        let statement = Statement::Let { name, value: None };
+        let statement = Statement::Let { name, value };
 
         Some(statement)
     }
@@ -317,6 +324,39 @@ impl<'a> Parser<'a> {
         identifiers
     }
 
+    pub fn parse_call_expression(&mut self, function: Expression) -> Option<Expression> {
+        let arguments = self.parse_call_arguments()?;
+        let exp = Expression::Call {
+            function: Box::new(function),
+            arguments,
+        };
+        Some(exp)
+    }
+
+    pub fn parse_call_arguments(&mut self) -> Option<Vec<Expression>> {
+        let mut args: Vec<Expression> = Vec::new();
+
+        if self.peek_token_is(Token::Rparen) {
+            self.next_token();
+            return Some(args);
+        }
+
+        self.next_token();
+
+        args.push(self.parse_expression(Precedence::Lowest)?);
+        while self.peek_token_is(Token::Comma) {
+            self.next_token();
+            self.next_token();
+
+            args.push(self.parse_expression(Precedence::Lowest)?);
+        }
+        if !self.expect_peek(Token::Rparen) {
+            return Some(vec![]);
+        }
+
+        Some(args)
+    }
+
     pub fn no_prefix_parse_fn_error(&mut self, token: String) {
         let msg = format!("no prefix parse function for {token:?} found");
         self.errors.push(msg);
@@ -355,6 +395,10 @@ impl<'a> Parser<'a> {
         let message = format!("expected next token to be {t:?}, got {peek:?} instead");
         self.errors.push(message);
     }
+
+    pub fn errors(&self) -> &[String] {
+        &self.errors
+    }
 }
 
 #[derive(PartialEq, PartialOrd, Debug, Clone, Copy)]
@@ -374,6 +418,7 @@ pub fn check_precedence(t: &Token) -> Precedence {
         Token::Lt | Token::Gt => Precedence::LessGreater,
         Token::Plus | Token::Minus => Precedence::Sum,
         Token::Slash | Token::Asterisk => Precedence::Product,
+        Token::Lparen => Precedence::Call,
         _ => Precedence::Lowest,
     }
 }
@@ -410,26 +455,16 @@ mod tests {
 
     fn assert_let(stmt: &Statement, expected_name: &str) {
         match stmt {
-            Statement::Let { name, value } => {
-                assert_eq!(name, expected_name, "wrong let name");
-                // Values are still skipped. Delete this once they're parsed.
-                assert!(
-                    value.is_none(),
-                    "let {expected_name}: value should be empty for now"
-                );
-            }
+            Statement::Let { name, .. } => assert_eq!(name, expected_name, "wrong let name"),
             _ => panic!("expected a let statement for {expected_name}"),
         }
     }
 
     fn assert_return(stmt: &Statement) {
-        match stmt {
-            Statement::Return { value } => {
-                // Values are still skipped. Delete this once they're parsed.
-                assert!(value.is_none(), "return value should be empty for now");
-            }
-            _ => panic!("expected a return statement"),
-        }
+        assert!(
+            matches!(stmt, Statement::Return { .. }),
+            "expected a return statement"
+        );
     }
 
     fn expr_statement(expression: Expression) -> Statement {
@@ -463,20 +498,54 @@ mod tests {
 
     // ---------- 2.4: let statements ----------
 
-    // Port of TestLetStatements.
+    // Port of TestLetStatements (updated version).
     #[test]
     fn let_statements() {
-        let input = "
-let x = 5;
-let y = 10;
-let foobar = 838383;
-";
-        let (program, errors) = parse(input);
-        assert_no_errors(&errors);
-        assert_eq!(program.statements.len(), 3, "wrong number of statements");
+        let cases = [
+            ("let x = 5;", "x", int(5)),
+            ("let y = true;", "y", Expression::Boolean(true)),
+            ("let foobar = y;", "foobar", ident("y")),
+        ];
+        for (input, name, value) in cases {
+            let (program, errors) = parse(input);
+            assert_no_errors(&errors);
+            assert_eq!(
+                program.statements.len(),
+                1,
+                "{input}: wrong number of statements"
+            );
+            assert_eq!(
+                program.statements[0],
+                Statement::Let {
+                    name: name.to_string(),
+                    value: Some(value),
+                },
+                "{input}"
+            );
+        }
+    }
 
-        for (stmt, name) in program.statements.iter().zip(["x", "y", "foobar"]) {
-            assert_let(stmt, name);
+    // Port of TestReturnStatements (updated version).
+    #[test]
+    fn return_statements() {
+        let cases = [
+            ("return 5;", int(5)),
+            ("return true;", Expression::Boolean(true)),
+            ("return foobar;", ident("foobar")),
+        ];
+        for (input, value) in cases {
+            let (program, errors) = parse(input);
+            assert_no_errors(&errors);
+            assert_eq!(
+                program.statements.len(),
+                1,
+                "{input}: wrong number of statements"
+            );
+            assert_eq!(
+                program.statements[0],
+                Statement::Return { value: Some(value) },
+                "{input}"
+            );
         }
     }
 
@@ -522,23 +591,6 @@ let 838383;
     }
 
     // ---------- 2.5: return statements ----------
-
-    // Port of TestReturnStatements.
-    #[test]
-    fn return_statements() {
-        let input = "
-return 5;
-return 10;
-return 993322;
-";
-        let (program, errors) = parse(input);
-        assert_no_errors(&errors);
-        assert_eq!(program.statements.len(), 3, "wrong number of statements");
-
-        for stmt in &program.statements {
-            assert_return(stmt);
-        }
-    }
 
     // Not in the book: statements go to the right function, order is kept.
     #[test]
@@ -778,6 +830,15 @@ y
                 "3 + 4 * 5 == 3 * 1 + 4 * 5",
                 "((3 + (4 * 5)) == ((3 * 1) + (4 * 5)))",
             ),
+            ("a + add(b * c) + d", "((a + add((b * c))) + d)"),
+            (
+                "add(a, b, 1, 2 * 3, 4 + 5, add(6, 7 * 8))",
+                "add(a, b, 1, (2 * 3), (4 + 5), add(6, (7 * 8)))",
+            ),
+            (
+                "add(a + b + c * d / f + g)",
+                "add((((a + b) + ((c * d) / f)) + g))",
+            ),
         ];
         for (input, expected) in cases {
             let (program, errors) = parse(input);
@@ -1016,5 +1077,24 @@ y
 
             assert_eq!(parameters, expected_params, "{input}");
         }
+    }
+
+    // Port of TestCallExpressionParsing.
+    #[test]
+    fn call_expression_parsing() {
+        let (program, errors) = parse("add(1, 2 * 3, 4 + 5);");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(
+            program.statements[0],
+            expr_statement(Expression::Call {
+                function: Box::new(ident("add")),
+                arguments: vec![
+                    int(1),
+                    infix(int(2), InfixOperator::Asterisk, int(3)),
+                    infix(int(4), InfixOperator::Plus, int(5)),
+                ],
+            })
+        );
     }
 }

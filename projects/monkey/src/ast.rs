@@ -31,6 +31,10 @@ pub enum Expression {
         parameters: Vec<String>,
         body: Block,
     },
+    Call {
+        function: Box<Expression>,
+        arguments: Vec<Expression>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -173,6 +177,17 @@ impl fmt::Display for Expression {
                 let params = parameters.join(", ");
                 write!(f, "fn({params}) ")?;
                 fmt_block(f, body)
+            }
+            Expression::Call {
+                function,
+                arguments,
+            } => {
+                let args = arguments
+                    .iter()
+                    .map(|arg| arg.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                write!(f, "{function}({args})")
             }
         }
     }

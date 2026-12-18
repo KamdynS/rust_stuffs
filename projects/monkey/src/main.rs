@@ -1,18 +1,39 @@
-use monkey::{Lexer, Parser};
+use monkey::Parser;
 use std::io::{self, BufRead, Write};
 
-fn main() {
+const PROMPT: &str = ">> ";
+
+pub fn start() {
     let stdin = io::stdin();
+    let mut lines = stdin.lock().lines();
+
     loop {
-        print!(">> ");
-        io::stdout().flush().unwrap();
-        let mut line = String::new();
-        if stdin.lock().read_line(&mut line).unwrap() == 0 {
-            break;
+        print!("{PROMPT}");
+        io::stdout().flush().expect("failed to flush stdout");
+
+        let Some(Ok(line)) = lines.next() else {
+            break; // EOF (Ctrl-D) or read error
+        };
+
+        let mut parser = Parser::new(&line);
+        let program = parser.parse_program();
+
+        if !parser.errors().is_empty() {
+            print_parser_errors(parser.errors());
+            continue;
         }
-        for tok in Lexer::new(&line) {
-            let parser = Parser::new(&line);
-            println!("{tok:?}");
-        }
+
+        println!("{program}");
     }
+}
+
+fn print_parser_errors(errors: &[String]) {
+    println!("parser errors:");
+    for error in errors {
+        println!("\t{error}");
+    }
+}
+fn main() {
+    println!("Monkey REPL. Ctrl-D to exit.");
+    start();
 }
