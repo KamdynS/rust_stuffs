@@ -37,6 +37,10 @@ impl<'a> Parser<'a> {
             Parser::parse_grouped_expression,
         );
         prefix.insert(discriminant(&Token::If), Parser::parse_if_expression);
+        prefix.insert(
+            discriminant(&Token::Function),
+            Parser::parse_function_literal,
+        );
         let mut infix: HashMap<Discriminant<Token>, InfixParseFn<'a>> = HashMap::new();
         infix.insert(discriminant(&Token::Plus), Parser::parse_infix_expression);
         infix.insert(discriminant(&Token::Minus), Parser::parse_infix_expression);
@@ -270,6 +274,47 @@ impl<'a> Parser<'a> {
         }
 
         statements
+    }
+
+    pub fn parse_function_literal(&mut self) -> Option<Expression> {
+        if !self.expect_peek(Token::Lparen) {
+            return None;
+        }
+
+        let parameters = self.parse_function_parameters();
+
+        if !self.expect_peek(Token::Lbrace) {
+            return None;
+        }
+
+        let body = self.parse_block_statement();
+
+        Some(Expression::FunctionLiteral { parameters, body })
+    }
+
+    pub fn parse_function_parameters(&mut self) -> Vec<String> {
+        let mut identifiers: Vec<String> = Vec::new();
+
+        if self.peek_token_is(Token::Rparen) {
+            self.next_token();
+            return identifiers;
+        }
+
+        self.next_token();
+
+        identifiers.push(self.curr.to_string());
+
+        while self.peek_token_is(Token::Comma) {
+            self.next_token();
+            self.next_token();
+            identifiers.push(self.curr.to_string());
+        }
+
+        if !self.expect_peek(Token::Rparen) {
+            return vec![];
+        }
+
+        identifiers
     }
 
     pub fn no_prefix_parse_fn_error(&mut self, token: String) {
@@ -928,6 +973,48 @@ y
             let (program, errors) = parse(input);
             assert_no_errors(&errors);
             assert_eq!(program.to_string(), expected, "input: {input}");
+        }
+    }
+
+    // Port of TestFunctionLiteralParsing.
+    #[test]
+    fn function_literal_parsing() {
+        let (program, errors) = parse("fn(x, y) { x + y; }");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(
+            program.statements[0],
+            expr_statement(Expression::FunctionLiteral {
+                parameters: vec!["x".to_string(), "y".to_string()],
+                body: vec![expr_statement(infix(
+                    ident("x"),
+                    InfixOperator::Plus,
+                    ident("y")
+                ))],
+            })
+        );
+    }
+
+    // Port of TestFunctionParameterParsing.
+    #[test]
+    fn function_parameter_parsing() {
+        let cases: [(&str, &[&str]); 3] = [
+            ("fn() {};", &[]),
+            ("fn(x) {};", &["x"]),
+            ("fn(x, y, z) {};", &["x", "y", "z"]),
+        ];
+        for (input, expected_params) in cases {
+            let (program, errors) = parse(input);
+            assert_no_errors(&errors);
+
+            let Statement::Expression {
+                expression: Some(Expression::FunctionLiteral { parameters, .. }),
+            } = &program.statements[0]
+            else {
+                panic!("{input}: expected a function literal statement");
+            };
+
+            assert_eq!(parameters, expected_params, "{input}");
         }
     }
 }

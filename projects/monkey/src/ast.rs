@@ -27,6 +27,10 @@ pub enum Expression {
         consequence: Block,
         alternative: Option<Block>,
     },
+    FunctionLiteral {
+        parameters: Vec<String>,
+        body: Block,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -164,6 +168,11 @@ impl fmt::Display for Expression {
                     fmt_block(f, alt)?;
                 }
                 Ok(())
+            }
+            Expression::FunctionLiteral { parameters, body } => {
+                let params = parameters.join(", ");
+                write!(f, "fn({params}) ")?;
+                fmt_block(f, body)
             }
         }
     }
