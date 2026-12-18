@@ -1,4 +1,4 @@
-use crate::{Expression, InfixOperator, Lexer, PrefixOperator, Program, Statement, Token};
+use crate::{Block, Expression, InfixOperator, Lexer, PrefixOperator, Program, Statement, Token};
 use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
 
@@ -36,6 +36,7 @@ impl<'a> Parser<'a> {
             discriminant(&Token::Lparen),
             Parser::parse_grouped_expression,
         );
+        prefix.insert(discriminant(&Token::If), Parser::parse_if_expression);
         let mut infix: HashMap<Discriminant<Token>, InfixParseFn<'a>> = HashMap::new();
         infix.insert(discriminant(&Token::Plus), Parser::parse_infix_expression);
         infix.insert(discriminant(&Token::Minus), Parser::parse_infix_expression);
@@ -216,6 +217,59 @@ impl<'a> Parser<'a> {
         }
 
         Some(exp)
+    }
+
+    pub fn parse_if_expression(&mut self) -> Option<Expression> {
+        if !self.expect_peek(Token::Lparen) {
+            return None;
+        }
+        self.next_token();
+
+        let condition = self.parse_expression(Precedence::Lowest)?;
+
+        if !self.expect_peek(Token::Rparen) {
+            return None;
+        }
+
+        if !self.expect_peek(Token::Lbrace) {
+            return None;
+        }
+
+        let consequence = self.parse_block_statement();
+
+        let alternative = if self.peek_token_is(Token::Else) {
+            self.next_token();
+
+            if !self.expect_peek(Token::Lbrace) {
+                return None;
+            }
+
+            Some(self.parse_block_statement())
+        } else {
+            None
+        };
+        let expression = Expression::If {
+            condition: Box::new(condition),
+            consequence,
+            alternative,
+        };
+        Some(expression)
+    }
+
+    pub fn parse_block_statement(&mut self) -> Block {
+        let mut statements: Vec<Statement> = Vec::new();
+
+        self.next_token();
+
+        while !self.curr_token_is(Token::Rbrace) && !self.curr_token_is(Token::Eof) {
+            if let Some(statement) = self.parse_statement() {
+                statements.push(statement);
+            }
+
+            self.next_token();
+        }
+
+        statements
     }
 
     pub fn no_prefix_parse_fn_error(&mut self, token: String) {
@@ -679,6 +733,196 @@ y
                 "3 + 4 * 5 == 3 * 1 + 4 * 5",
                 "((3 + (4 * 5)) == ((3 * 1) + (4 * 5)))",
             ),
+        ];
+        for (input, expected) in cases {
+            let (program, errors) = parse(input);
+            assert_no_errors(&errors);
+            assert_eq!(program.to_string(), expected, "input: {input}");
+        }
+    }
+
+    // ---------- paste into `mod tests` in parser.rs ----------
+
+    // Helper: builds an if expression. Put it with the other helpers.
+    fn if_expr(
+        condition: Expression,
+        consequence: Vec<Statement>,
+        alternative: Option<Vec<Statement>>,
+    ) -> Expression {
+        Expression::If {
+            condition: Box::new(condition),
+            consequence,
+            alternative,
+        }
+    }
+
+    // ---------- 2.8: if expressions ----------
+
+    // Port of TestIfExpression.
+    #[test]
+    fn if_expression() {
+        let (program, errors) = parse("if (x < y) { x }");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(
+            program.statements[0],
+            expr_statement(if_expr(
+                infix(ident("x"), InfixOperator::Lt, ident("y")),
+                vec![expr_statement(ident("x"))],
+                None,
+            ))
+        );
+    }
+
+    // Port of TestIfElseExpression.
+    #[test]
+    fn if_else_expression() {
+        let (program, errors) = parse("if (x < y) { x } else { y }");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(
+            program.statements[0],
+            expr_statement(if_expr(
+                infix(ident("x"), InfixOperator::Lt, ident("y")),
+                vec![expr_statement(ident("x"))],
+                Some(vec![expr_statement(ident("y"))]),
+            ))
+        );
+    }
+
+    // Not in the book: a block can hold several statements of any kind.
+    #[test]
+    fn if_block_with_multiple_statements() {
+        let (program, errors) = parse("if (x) { let a = 5; return a; a }");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+
+        let Statement::Expression {
+            expression: Some(Expression::If { consequence, .. }),
+        } = &program.statements[0]
+        else {
+            panic!("expected an if expression statement");
+        };
+        assert_eq!(consequence.len(), 3, "wrong number of block statements");
+        assert_let(&consequence[0], "a");
+        assert_return(&consequence[1]);
+        assert_eq!(consequence[2], expr_statement(ident("a")));
+    }
+
+    // Not in the book: an empty block is valid and gives an empty consequence.
+    #[test]
+    fn if_empty_blocks() {
+        let (program, errors) = parse("if (x) {} else {}");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(
+            program.statements[0],
+            expr_statement(if_expr(ident("x"), vec![], Some(vec![])))
+        );
+    }
+
+    // Not in the book: the condition goes through normal precedence parsing.
+    #[test]
+    fn if_complex_condition() {
+        let (program, errors) = parse("if (a + b * c > d) { x }");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(
+            program.statements[0],
+            expr_statement(if_expr(
+                infix(
+                    infix(
+                        ident("a"),
+                        InfixOperator::Plus,
+                        infix(ident("b"), InfixOperator::Asterisk, ident("c")),
+                    ),
+                    InfixOperator::Gt,
+                    ident("d"),
+                ),
+                vec![expr_statement(ident("x"))],
+                None,
+            ))
+        );
+    }
+
+    // Not in the book: ifs nest inside blocks.
+    #[test]
+    fn nested_if() {
+        let (program, errors) = parse("if (x) { if (y) { z } else { w } }");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 1, "wrong number of statements");
+        assert_eq!(
+            program.statements[0],
+            expr_statement(if_expr(
+                ident("x"),
+                vec![expr_statement(if_expr(
+                    ident("y"),
+                    vec![expr_statement(ident("z"))],
+                    Some(vec![expr_statement(ident("w"))]),
+                ))],
+                None,
+            ))
+        );
+    }
+
+    // Not in the book: parsing picks up correctly after an if, with or without `;`.
+    #[test]
+    fn statements_after_if() {
+        let cases = ["if (x) { y } z", "if (x) { y }; z"];
+        for input in cases {
+            let (program, errors) = parse(input);
+            assert_no_errors(&errors);
+            assert_eq!(
+                program.statements.len(),
+                2,
+                "{input}: wrong number of statements"
+            );
+            assert_eq!(
+                program.statements[0],
+                expr_statement(if_expr(ident("x"), vec![expr_statement(ident("y"))], None)),
+                "{input}"
+            );
+            assert_eq!(program.statements[1], expr_statement(ident("z")), "{input}");
+        }
+    }
+
+    // Not in the book: the `}` closing a block must not end the outer program.
+    #[test]
+    fn if_else_then_more_statements() {
+        let (program, errors) = parse("if (x) { a } else { b } let c = 1;");
+        assert_no_errors(&errors);
+        assert_eq!(program.statements.len(), 2, "wrong number of statements");
+        assert_let(&program.statements[1], "c");
+    }
+
+    // Not in the book: each missing piece of syntax gives exactly one
+    // "expected next token" error. Leftover tokens may add other errors.
+    #[test]
+    fn if_syntax_errors() {
+        let cases = [
+            "if x { y }",          // missing (
+            "if (x { y }",         // missing )
+            "if (x) y",            // missing { after condition
+            "if (x) { y } else z", // missing { after else
+        ];
+        for input in cases {
+            let (_program, errors) = parse(input);
+            assert_eq!(
+                count_peek_errors(&errors),
+                1,
+                "{input}: wrong number of peek errors:\n{}",
+                errors.join("\n")
+            );
+        }
+    }
+
+    // Display check. Matches the fmt_block Display (no braces printed).
+    #[test]
+    fn if_display() {
+        let cases = [
+            ("if (x < y) { x }", "if (x < y) x"),
+            ("if (x < y) { x } else { y }", "if (x < y) x else y"),
+            ("if (x) { a + b * c }", "if x (a + (b * c))"),
         ];
         for (input, expected) in cases {
             let (program, errors) = parse(input);

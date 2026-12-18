@@ -4,7 +4,7 @@ pub mod lexer;
 pub mod parser;
 pub mod token;
 
-pub use ast::{Expression, InfixOperator, PrefixOperator, Program, Statement};
+pub use ast::{Block, Expression, InfixOperator, PrefixOperator, Program, Statement};
 pub use error::ParseError;
 pub use lexer::Lexer;
 pub use parser::Parser;

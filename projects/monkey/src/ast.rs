@@ -6,6 +6,8 @@ pub struct Program {
     pub statements: Vec<Statement>,
 }
 
+pub type Block = Vec<Statement>;
+
 #[derive(Debug, PartialEq)]
 pub enum Expression {
     Identifier(String),
@@ -22,8 +24,8 @@ pub enum Expression {
     Boolean(bool),
     If {
         condition: Box<Expression>,
-        consequence: Statement::Block,
-        alternative: Statement::Block,
+        consequence: Block,
+        alternative: Option<Block>,
     },
 }
 
@@ -39,9 +41,7 @@ pub enum Statement {
     Expression {
         expression: Option<Expression>,
     },
-    Block {
-        statements: Vec<Statement>,
-    },
+    Block(Block),
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -72,6 +72,13 @@ pub enum InfixOperator {
     Gt,
     Eq,
     NotEq,
+}
+
+fn fmt_block(f: &mut fmt::Formatter<'_>, block: &Block) -> fmt::Result {
+    for stmt in block {
+        write!(f, "{stmt}")?;
+    }
+    Ok(())
 }
 
 impl TryFrom<&Token> for InfixOperator {
@@ -124,6 +131,7 @@ impl fmt::Display for Statement {
                 }
                 Ok(())
             }
+            Statement::Block(block) => fmt_block(f, block),
         }
     }
 }
@@ -144,6 +152,19 @@ impl fmt::Display for Expression {
                 write!(f, "({left} {operator} {right})")
             }
             Expression::Boolean(val) => write!(f, "{val}"),
+            Expression::If {
+                condition,
+                consequence,
+                alternative,
+            } => {
+                write!(f, "if {condition} ")?;
+                fmt_block(f, consequence)?;
+                if let Some(alt) = alternative {
+                    write!(f, " else ")?;
+                    fmt_block(f, alt)?;
+                }
+                Ok(())
+            }
         }
     }
 }
