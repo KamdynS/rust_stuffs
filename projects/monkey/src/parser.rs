@@ -94,7 +94,7 @@ impl<'a> Parser<'a> {
 
         let value = self.parse_expression(Precedence::Lowest);
 
-        while !self.curr_token_is(Token::Semicolon) {
+        while self.curr_token_is(Token::Semicolon) {
             self.next_token();
         }
 
@@ -121,7 +121,7 @@ impl<'a> Parser<'a> {
 
         let value = self.parse_expression(Precedence::Lowest);
 
-        while !self.curr_token_is(Token::Semicolon) {
+        while self.curr_token_is(Token::Semicolon) {
             self.next_token();
         }
 

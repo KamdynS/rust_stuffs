@@ -27,12 +27,28 @@ pub fn start() {
     }
 }
 
+const MONKEY_FACE: &str = r#"            __,__
+   .--.  .-"     "-.  .--.
+  / .. \/  .-. .-.  \/ .. \
+ | |  '|  /   Y   \  |'  | |
+ | \   \  \ 0 | 0 /  /   / |
+  \ '- ,\.-"""""""-./, -' /
+   ''-' /_   ^ ^   _\ '-''
+       |  \._   _./  |
+       \   \ '~' /   /
+        '._ '-=-' _.'
+           '-----'
+"#;
+
 fn print_parser_errors(errors: &[String]) {
-    println!("parser errors:");
+    print!("{MONKEY_FACE}");
+    println!("Woops! We ran into some monkey business here!");
+    println!(" parser errors:");
     for error in errors {
         println!("\t{error}");
     }
 }
+
 fn main() {
     println!("Monkey REPL. Ctrl-D to exit.");
     start();
